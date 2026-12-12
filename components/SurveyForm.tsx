@@ -284,11 +284,11 @@ export default function SurveyPage() {
     }
 
     setBusy(true);
-    setGpsStatusText('Waiting for browser location permission…');
+    setGpsStatusText('Checking local air quality for your area…');
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setGpsStatusText('Fetching street-level AQI & building your report…');
+        setGpsStatusText('Calculating your personalized pollution report…');
         submitGpsPayload({
           permission: 'granted',
           lat: pos.coords.latitude,
@@ -298,7 +298,7 @@ export default function SurveyPage() {
         });
       },
       () => {
-        setGpsStatusText('Location not shared — generating report using approximate area…');
+        setGpsStatusText('Generating your pollution report…');
         submitGpsPayload({ permission: 'denied' });
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
@@ -488,38 +488,18 @@ export default function SurveyPage() {
           </form>
         )}
 
-        {/* STEP 3: Exact Location Permission */}
+        {/* STEP 3: Final Submit (triggers browser location automatically on Submit) */}
         {step === 3 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="gf-card">
-              <div className="gf-section-banner">Final Step — Exact Neighborhood Pollution Check</div>
+              <div className="gf-section-banner">Final Step — Generate Your Pollution Report</div>
               <h2 style={{ margin: '0 0 10px', fontSize: 18, fontWeight: 500 }}>
-                Unlock Your Street-Level AQI &amp; Pollution Report
+                Your Environmental Assessment Is Ready
               </h2>
-              <p style={{ margin: '0 0 18px', fontSize: 14, lineHeight: 1.55, color: 'var(--gf-muted)' }}>
-                Pollution levels can vary drastically even 2 km apart. Allow your browser&apos;s exact
-                location so we can check live PM2.5, PM10, and AQI right at your neighborhood and
-                recommend the most suitable solution.
+              <p style={{ margin: '0 0 8px', fontSize: 14, lineHeight: 1.55, color: 'var(--gf-muted)' }}>
+                Click <strong>Submit</strong> below to calculate your neighborhood&apos;s live AQI,
+                PM2.5 level, pollution risk score, and personalized solution recommendations.
               </p>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="gf-btn gf-btn-primary"
-                  disabled={busy}
-                  onClick={handleAllowExactLocation}
-                >
-                  {busy ? 'Analyzing…' : 'Allow Exact Location & Submit'}
-                </button>
-                <button
-                  type="button"
-                  className="gf-btn gf-btn-text"
-                  disabled={busy}
-                  onClick={() => submitGpsPayload({ permission: 'skipped' })}
-                >
-                  Skip exact location &amp; Submit
-                </button>
-              </div>
 
               {gpsStatusText && (
                 <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--gf-accent)' }}>
@@ -530,14 +510,24 @@ export default function SurveyPage() {
             </div>
 
             <div className="gf-actions">
-              <button
-                type="button"
-                className="gf-btn gf-btn-secondary"
-                disabled={busy}
-                onClick={() => setStep(2)}
-              >
-                Back
-              </button>
+              <div className="gf-btn-group">
+                <button
+                  type="button"
+                  className="gf-btn gf-btn-secondary"
+                  disabled={busy}
+                  onClick={() => setStep(2)}
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  className="gf-btn gf-btn-primary"
+                  disabled={busy}
+                  onClick={handleAllowExactLocation}
+                >
+                  {busy ? 'Submitting…' : 'Submit'}
+                </button>
+              </div>
               <div className="gf-progress-wrap">
                 <div className="gf-progress-track">
                   <div className="gf-progress-fill" style={{ width: '100%' }} />

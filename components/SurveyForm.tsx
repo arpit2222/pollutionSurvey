@@ -123,9 +123,48 @@ export default function SurveyPage() {
   const [busy, setBusy] = useState(false);
   const [gpsStatusText, setGpsStatusText] = useState<string | null>(null);
   const [report, setReport] = useState<FinalReport | null>(null);
+  const [gpsDenied, setGpsDenied] = useState(false);
+  const [retryingGps, setRetryingGps] = useState(false);
 
   const surveyStartRef = useRef<number | null>(null);
   const initCalledRef = useRef(false);
+  const stepRef = useRef<Step>(1);
+  const reportRef = useRef<FinalReport | null>(null);
+
+  useEffect(() => {
+    stepRef.current = step;
+    reportRef.current = report;
+  }, [step, report]);
+
+  // Monitor browser geolocation permission state so if the user unblocks Location
+  // in browser settings, we automatically detect it and upgrade their report live.
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
+    let permStatus: PermissionStatus | null = null;
+    navigator.permissions
+      .query({ name: 'geolocation' as PermissionName })
+      .then((status) => {
+        permStatus = status;
+        setGpsDenied(status.state === 'denied');
+        status.onchange = () => {
+          setGpsDenied(status.state === 'denied');
+          if (
+            status.state === 'granted' &&
+            stepRef.current === 4 &&
+            reportRef.current?.location_source !== 'Exact GPS'
+          ) {
+            handleRetryExactLocation();
+          }
+        };
+      })
+      .catch(() => {
+        // Safari/older browsers may not support permissions.query for geolocation
+      });
+    return () => {
+      if (permStatus) permStatus.onchange = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Step 1: Capture IP + browser telemetry immediately on page load
   useEffect(() => {
@@ -288,6 +327,7 @@ export default function SurveyPage() {
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        setGpsDenied(false);
         setGpsStatusText('Calculating your personalized pollution report…');
         submitGpsPayload({
           permission: 'granted',
@@ -297,9 +337,51 @@ export default function SurveyPage() {
           altitude_m: pos.coords.altitude,
         });
       },
-      () => {
+      (geoErr) => {
+        if (geoErr?.code === 1) {
+          setGpsDenied(true);
+        }
         setGpsStatusText('Generating your pollution report…');
         submitGpsPayload({ permission: 'denied' });
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    );
+  }
+
+  function handleRetryExactLocation() {
+    setError(null);
+    if (!navigator.geolocation) {
+      setError('Your browser does not support GPS location.');
+      return;
+    }
+
+    setRetryingGps(true);
+    setGpsStatusText('Requesting exact location…');
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        setGpsDenied(false);
+        setGpsStatusText('Updating your report with street-level AQI…');
+        await submitGpsPayload({
+          permission: 'granted',
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy_m: pos.coords.accuracy,
+          altitude_m: pos.coords.altitude,
+        });
+        setRetryingGps(false);
+      },
+      (geoErr) => {
+        setRetryingGps(false);
+        setGpsStatusText(null);
+        if (geoErr?.code === 1) {
+          setGpsDenied(true);
+          setError(
+            'Location is still blocked by your browser. Tap the lock/settings icon in the address bar → Location → Allow, then tap Retry Exact Location.'
+          );
+        } else {
+          setError('Could not read GPS signal right now. Please make sure location services are turned on and try again.');
+        }
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
@@ -501,6 +583,26 @@ export default function SurveyPage() {
                 PM2.5 level, pollution risk score, and personalized solution recommendations.
               </p>
 
+              {gpsDenied && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: '10px 12px',
+                    borderRadius: 6,
+                    background: '#fef7e0',
+                    border: '1px solid #f6d57a',
+                    fontSize: 13,
+                    color: '#5f4300',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <strong>Location is currently blocked in your browser:</strong> To get exact
+                  street-level AQI, tap the <strong>lock / settings icon</strong> next to the web
+                  address above → set <strong>Location</strong> to <strong>Allow</strong>, then click{' '}
+                  <strong>Submit</strong>.
+                </div>
+              )}
+
               {gpsStatusText && (
                 <p style={{ margin: '14px 0 0', fontSize: 13, color: 'var(--gf-accent)' }}>
                   {gpsStatusText}
@@ -548,6 +650,52 @@ export default function SurveyPage() {
               Thank you, <strong>{report.name}</strong>! Here is your environmental snapshot for{' '}
               <strong>{report.location_label}</strong> ({report.location_source}).
             </p>
+
+            {report.location_source !== 'Exact GPS' && (
+              <div
+                style={{
+                  marginBottom: 16,
+                  padding: '14px 16px',
+                  borderRadius: 8,
+                  background: '#fef7e0',
+                  border: '1px solid #f6d57a',
+                }}
+              >
+                <div style={{ fontSize: 14, fontWeight: 600, color: '#5f4300', marginBottom: 4 }}>
+                  📍 Want Street-Level Exact AQI Instead of City Estimate?
+                </div>
+                <p style={{ margin: '0 0 10px', fontSize: 13, color: '#5f4300', lineHeight: 1.5 }}>
+                  {gpsDenied ? (
+                    <>
+                      Your browser blocked the location popup from an earlier choice (browsers hide
+                      the popup once declined). Tap the <strong>lock / settings icon</strong> in your
+                      browser&apos;s address bar → set <strong>Location</strong> to{' '}
+                      <strong>Allow</strong> → then click <strong>Retry Exact Location</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Exact GPS location wasn&apos;t captured. Enable location access to get your
+                      exact street-level PM2.5 and AQI reading.
+                    </>
+                  )}
+                </p>
+                <button
+                  type="button"
+                  className="gf-btn gf-btn-primary"
+                  disabled={retryingGps || busy}
+                  onClick={handleRetryExactLocation}
+                  style={{ padding: '8px 16px', fontSize: 13 }}
+                >
+                  {retryingGps ? 'Fetching Exact Location…' : 'Retry Exact Location'}
+                </button>
+                {gpsStatusText && (
+                  <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--gf-accent)' }}>
+                    {gpsStatusText}
+                  </p>
+                )}
+                {error && <p className="gf-error-msg">{error}</p>}
+              </div>
+            )}
 
             <div className="gf-report-grid">
               <div className="gf-metric-box">
